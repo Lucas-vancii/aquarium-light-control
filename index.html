@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>Aquarium Light Control</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  padding:18px;
+  background:#0b1220;
+  color:#edf2fa;
+  font-family:Arial,sans-serif;
+}
+.container{max-width:620px;margin:auto}
+h1{font-size:23px;margin:5px 0}
+h2{font-size:17px;margin:0 0 15px}
+p{color:#9eacc0}
+.card{
+  background:#151f30;
+  border:1px solid #29364a;
+  border-radius:16px;
+  padding:18px;
+  margin:14px 0;
+}
+.header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+.clock{
+  font-size:27px;
+  font-weight:bold;
+  margin:14px 0 4px;
+}
+.small{font-size:12px;color:#91a1b7}
+.status{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  font-size:13px;
+  color:#9eacc0;
+}
+.dot{
+  width:9px;height:9px;border-radius:50%;
+  background:#68758a;display:inline-block;
+}
+.online .dot{background:#22c982}
+.offline .dot{background:#ef6262}
+.light-status{
+  text-align:center;
+  padding:12px;
+}
+.light-icon{font-size:48px}
+.light-text{font-size:25px;font-weight:bold;margin:8px}
+.actions{display:flex;gap:12px;margin-top:15px}
+button{
+  border:0;border-radius:10px;padding:12px;
+  font-size:14px;font-weight:bold;cursor:pointer;
+}
+.actions button{flex:1}
+.on-btn{background:#e9ae42;color:#241600}
+.off-btn{background:#344257;color:white}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select{
+  width:100%;
+  padding:11px;
+  margin:7px 0 12px;
+  border-radius:9px;
+  border:1px solid #39475d;
+  background:#0e1828;
+  color:white;
+  font-size:14px;
+}
+label{font-size:13px;color:#b6c3d5}
+.days{
+  display:grid;
+  grid-template-columns:repeat(7,1fr);
+  gap:5px;
+  margin:8px 0 14px;
+}
+.day{
+  background:#263348;color:#bac7d8;
+  padding:10px 2px;font-size:12px;
+}
+.day.selected{background:#2876d4;color:white}
+.primary{
+  width:100%;background:#2876d4;color:white;
+}
+.schedule{
+  background:#0e1929;
+  border:1px solid #29364a;
+  padding:13px;
+  border-radius:11px;
+  margin:10px 0;
+}
+.schedule-top{
+  display:flex;justify-content:space-between;
+  align-items:center;gap:10px;
+}
+.schedule-name{font-weight:bold}
+.schedule-time{
+  font-size:14px;color:#aabbd1;margin-top:8px
+}
+.schedule-days{
+  color:#8296af;font-size:12px;margin-top:5px
+}
+.schedule-actions{
+  display:flex;gap:7px;margin-top:10px
+}
+.schedule-actions button{padding:8px 11px}
+.delete{background:#56303a;color:#ffb5bd}
+.edit{background:#263d5b;color:#b6d5ff}
+.toggle{background:#20583f;color:#b5f5d1}
+.log{
+  padding:11px 0;
+  border-bottom:1px solid #29364a;
+  font-size:13px;
+}
+.log:last-child{border:0}
+.log-time{color:#8194ad;font-size:11px;margin-top:5px}
+.empty{color:#8293a9;font-size:13px;text-align:center;padding:15px}
+.notice{font-size:12px;color:#8fa2bb;line-height:1.6}
+.error{color:#ff8b8b}
+@media(max-width:380px){
+  body{padding:10px}
+  .card{padding:14px}
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+  <div class="header">
+    <div>
+      <h1>Aquarium Control</h1>
+      <p class="small">Hệ thống điều khiển đèn hồ cá</p>
+    </div>
+    <span id="connection" class="status offline">
+      <span class="dot"></span>
+      <span id="connectionText">Đang kết nối</span>
+    </span>
+  </div>
+
+  <div class="card">
+    <div class="small">THỜI GIAN VIỆT NAM (GMT+7)</div>
+    <div class="clock" id="clock">--:--:--</div>
+    <div class="small" id="date">Đang tải...</div>
+  </div>
+
+  <div class="card light-status">
+    <div class="small">TRẠNG THÁI ĐÈN HIỆN TẠI</div>
+    <div class="light-icon" id="lightIcon">💡</div>
+    <div class="light-text" id="lightText">Đang chờ dữ liệu</div>
+    <div class="small" id="deviceInfo">ESP32 chưa xác định</div>
+
+    <div class="actions">
+      <button class="on-btn" id="onBtn" disabled
+        onclick="sendCommand(true)">BẬT ĐÈN</button>
+      <button class="off-btn" id="offBtn" disabled
+        onclick="sendCommand(false)">TẮT ĐÈN</button>
+    </div>
+    <p id="message" class="notice"></p>
+  </div>
+
+  <div class="card">
+    <h2>⏰ Quản lý lịch hẹn</h2>
+
+    <label>Tên lịch</label>
+    <input id="scheduleName" placeholder="Ví dụ: Buổi sáng">
+
+    <div class="actions">
+      <div style="flex:1">
+        <label>Giờ bật</label>
+        <input type="time" id="onTime" value="07:00">
+      </div>
+      <div style="flex:1">
+        <label>Giờ tắt</label>
+        <input type="time" id="offTime" value="18:00">
+      </div>
+    </div>
+
+    <label>Ngày thực hiện</label>
+    <div class="days" id="days">
+      <button type="button" class="day selected" data-day="1">T2</button>
+      <button type="button" class="day selected" data-day="2">T3</button>
+      <button type="button" class="day selected" data-day="3">T4</button>
+      <button type="button" class="day selected" data-day="4">T5</button>
+      <button type="button" class="day selected" data-day="5">T6</button>
+      <button type="button" class="day selected" data-day="6">T7</button>
+      <button type="button" class="day selected" data-day="7">CN</button>
+    </div>
+
+    <button class="primary" id="saveBtn" onclick="saveSchedule()">
+      + THÊM LỊCH
+    </button>
+
+    <div id="scheduleList">
+      <div class="empty">Đang tải lịch...</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>📋 Nhật ký hoạt động</h2>
+    <div id="logs">
+      <div class="empty">Đang tải nhật ký...</div>
+    </div>
+  </div>
+
+  <p class="notice" style="text-align:center">
+    Aquarium Light Control · Firebase Realtime Database<br>
+    GMT+7 · GitHub Pages
+  </p>
+
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+
+<script>
+// =====================================
+// 1. FIREBASE CONFIGURATION
+// =====================================
+const firebaseConfig = {
+  apiKey: "AIzaSyCCHAoFGKvgvNttBGgu9TvKuMU-soNikBk",
+  authDomain: "den-ho-ca-vip-pro.firebaseapp.com",
+  databaseURL: "https://den-ho-ca-vip-pro-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "den-ho-ca-vip-pro",
+  storageBucket: "den-ho-ca-vip-pro.firebasestorage.app",
+  messagingSenderId: "431864898413",
+  appId: "1:431864898413:web:ade15ff1047f53c0d2f064",
+  measurementId: "G-BZ9WB3J0LH"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const auth = firebase.auth();
+const db = firebase.database();
+
+const root = "aquarium";
+
+let schedules = {};
+let editingId = null;
+let deviceState = null;
+let deviceOnline = false;
+let connected = false;
+let sendingCommand = false;
+
+// =====================================
+// 2. VIETNAM TIME
+// =====================================
+const timezone = "Asia/Ho_Chi_Minh";
+
+function updateClock(){
+  const now = new Date();
+
+  document.getElementById("clock").textContent =
+    new Intl.DateTimeFormat("vi-VN",{
+      timeZone:timezone,
+      hour:"2-digit",
+      minute:"2-digit",
+      second:"2-digit",
+      hour12:false
+    }).format(now);
+
+  document.getElementById("date").textContent =
+    new Intl.DateTimeFormat("vi-VN",{
+      timeZone:timezone,
+      weekday:"long",
+      day:"2-digit",
+      month:"2-digit",
+      year:"numeric"
+    }).format(now);
+}
+
+updateClock();
+setInterval(updateClock,1000);
+
+// =====================================
+// 3. AUTHENTICATION
+// =====================================
+auth.onAuthStateChanged(async user=>{
+  if(user){
+    startFirebase();
+  }else{
+    try{
+      await auth.signInAnonymously();
+    }catch(error){
+      showMessage("Lỗi đăng nhập Firebase: "+error.message);
+    }
+  }
+});
+
+// =====================================
+// 4. FIREBASE LISTENERS
+// =====================================
+function startFirebase(){
+  db.ref(".info/connected").on("value",snap=>{
+    connected = snap.val() === true;
+    updateStatusUI();
+  });
+
+  db.ref(root+"/status").on("value",snap=>{
+    const data = snap.val();
+    if(!data){
+      deviceState = null;
+      deviceOnline = false;
+    }else{
+      deviceState = data.state === true;
+      const lastSeen = Number(data.lastSeen || 0);
+      deviceOnline = (Date.now() - lastSeen) < 45000;
+    }
+    updateStatusUI();
+  });
+
+  db.ref(root+"/schedules").on("value",snap=>{
+    schedules = snap.val() || {};
+    renderSchedules();
+  });
+
+  db.ref(root+"/logs")
+    .orderByChild("timestamp")
+    .limitToLast(10)
+    .on("value",snap=>{
+      renderLogs(snap.val() || {});
+    });
+}
+
+// =====================================
+// 5. STATUS & BUTTONS
+// =====================================
+function updateStatusUI(){
+  const el = document.getElementById("connection");
+  const txt = document.getElementById("connectionText");
+  const icon = document.getElementById("lightIcon");
+  const text = document.getElementById("lightText");
+  const info = document.getElementById("deviceInfo");
+
+  if(!connected){
+    el.className = "status offline";
+    txt.textContent = "Mất kết nối Firebase";
+  }else if(!deviceOnline){
+    el.className = "status offline";
+    txt.textContent = "ESP32 Offline";
+  }else{
+    el.className = "status online";
+    txt.textContent = "ESP32 Online";
+  }
+
+  if(deviceState === null){
+    icon.textContent = "💡";
+    text.textContent = "Chưa có dữ liệu";
+  }else{
+    icon.textContent = deviceState ? "💡" : "🌙";
+    text.textContent = deviceState ? "ĐÈN ĐANG BẬT" : "ĐÈN ĐANG TẮT";
+  }
+
+  info.textContent = deviceOnline
+    ? "ESP32 đang hoạt động"
+    : "ESP32 Offline hoặc mất kết nối";
+
+  const canControl = connected && deviceOnline && !sendingCommand;
+  document.getElementById("onBtn").disabled = !canControl;
+  document.getElementById("offBtn").disabled = !canControl;
+}
+
+// =====================================
+// 6. MANUAL CONTROL
+// =====================================
+async function sendCommand(state){
+  if(!connected || !deviceOnline || sendingCommand){
+    showMessage("Không thể gửi lệnh: ESP32 đang Offline hoặc chưa kết nối.");
+    return;
+  }
+
+  sendingCommand = true;
+  updateStatusUI();
+
+  try{
+    await db.ref(root+"/control").set({
+      desiredState:state,
+      source:"manual",
+      updatedAt:firebase.database.ServerValue.TIMESTAMP,
+      requestId:"web_"+Date.now()+"_"+Math.random().toString(36).slice(2,8)
+    });
+
+    showMessage(state ? "Đã gửi lệnh BẬT đèn." : "Đã gửi lệnh TẮT đèn.");
+  }catch(error){
+    showMessage("Gửi lệnh thất bại: "+error.message);
+  }finally{
+    sendingCommand = false;
+    updateStatusUI();
+  }
+}
+
+function showMessage(message){
+  document.getElementById("message").textContent = message;
+}
+
+// =====================================
+// 7. WEEKDAYS
+// =====================================
+document.querySelectorAll(".day").forEach(btn=>{
+  btn.addEventListener("click",()=>{
+    btn.classList.toggle("selected");
+  });
+});
+
+function getSelectedDays(){
+  return [...document.querySelectorAll(".day.selected")]
+    .map(btn=>Number(btn.dataset.day));
+}
+
+// =====================================
+// 8. SCHEDULES CRUD
+// =====================================
+async function saveSchedule(){
+  const name = document.getElementById("scheduleName").value.trim();
+  const on = document.getElementById("onTime").value;
+  const off = document.getElementById("offTime").value;
+  const days = getSelectedDays();
+
+  if(!name){
+    alert("Vui lòng nhập tên lịch.");
+    return;
+  }
+  if(!on || !off){
+    alert("Vui lòng chọn giờ bật và giờ tắt.");
+    return;
+  }
+  if(days.length===0){
+    alert("Vui lòng chọn ít nhất một ngày.");
+    return;
+  }
+
+  const data = { name, on, off, days, enabled:true };
+
+  try{
+    if(editingId){
+      await db.ref(root+"/schedules/"+editingId).update(data);
+    }else{
+      await db.ref(root+"/schedules").push(data);
+    }
+    resetForm();
+  }catch(error){
+    alert("Không lưu được lịch: "+error.message);
+  }
+}
+
+function resetForm(){
+  editingId = null;
+  document.getElementById("scheduleName").value = "";
+  document.getElementById("onTime").value = "07:00";
+  document.getElementById("offTime").value = "18:00";
+  document.querySelectorAll(".day").forEach(btn=>btn.classList.add("selected"));
+  document.getElementById("saveBtn").textContent = "+ THÊM LỊCH";
+}
+
+function renderSchedules(){
+  const list = document.getElementById("scheduleList");
+  list.innerHTML = "";
+
+  const entries = Object.entries(schedules);
+  if(entries.length===0){
+    list.innerHTML='<div class="empty">Chưa có lịch hẹn nào.</div>';
+    return;
+  }
+
+  const dayNames = ["T2","T3","T4","T5","T6","T7","CN"];
+
+  entries.forEach(([id,s])=>{
+    const div = document.createElement("div");
+    div.className = "schedule";
+
+    const days = (s.days || []).map(d=>dayNames[d-1]).join(" · ");
+
+    const top = document.createElement("div");
+    top.className = "schedule-top";
+
+    const title = document.createElement("span");
+    title.className = "schedule-name";
+    title.textContent = s.name || "Lịch không tên";
+
+    const state = document.createElement("span");
+    state.className = "small";
+    state.textContent = s.enabled ? "● Đang bật" : "○ Đã tắt";
+
+    top.append(title,state);
+
+    const time = document.createElement("div");
+    time.className = "schedule-time";
+    time.textContent = "BẬT "+s.on+"  →  TẮT "+s.off;
+
+    const day = document.createElement("div");
+    day.className = "schedule-days";
+    day.textContent = days || "Chưa chọn ngày";
+
+    const actions = document.createElement("div");
+    actions.className = "schedule-actions";
+
+    const toggle = document.createElement("button");
+    toggle.className = "toggle";
+    toggle.textContent = s.enabled ? "Tắt lịch" : "Bật lịch";
+    toggle.onclick = ()=>toggleSchedule(id,s.enabled);
+
+    const edit = document.createElement("button");
+    edit.className = "edit";
+    edit.textContent = "Sửa";
+    edit.onclick = ()=>editSchedule(id);
+
+    const del = document.createElement("button");
+    del.className = "delete";
+    del.textContent = "Xóa";
+    del.onclick = ()=>deleteSchedule(id);
+
+    actions.append(toggle,edit,del);
+    div.append(top,time,day,actions);
+    list.appendChild(div);
+  });
+}
+
+function editSchedule(id){
+  const s = schedules[id];
+  if(!s)return;
+
+  editingId = id;
+  document.getElementById("scheduleName").value = s.name || "";
+  document.getElementById("onTime").value = s.on;
+  document.getElementById("offTime").value = s.off;
+
+  document.querySelectorAll(".day").forEach(btn=>{
+    const selected = (s.days || []).includes(Number(btn.dataset.day));
+    btn.classList.toggle("selected",selected);
+  });
+
+  document.getElementById("saveBtn").textContent = "LƯU THAY ĐỔI";
+  window.scrollTo({top:300,behavior:"smooth"});
+}
+
+async function toggleSchedule(id,current){
+  try{
+    await db.ref(root+"/schedules/"+id).update({ enabled:!current });
+  }catch(error){
+    alert(error.message);
+  }
+}
+
+async function deleteSchedule(id){
+  if(!confirm("Bạn có chắc muốn xóa lịch này?"))return;
+
+  try{
+    await db.ref(root+"/schedules/"+id).remove();
+    if(editingId===id)resetForm();
+  }catch(error){
+    alert(error.message);
+  }
+}
+
+// =====================================
+// 9. ACTIVITY LOG
+// =====================================
+function renderLogs(data){
+  const box = document.getElementById("logs");
+  box.innerHTML = "";
+
+  const entries = Object.entries(data)
+    .sort((a,b)=>Number(b[1].timestamp||0)-Number(a[1].timestamp||0))
+    .slice(0,10);
+
+  if(entries.length===0){
+    box.innerHTML='<div class="empty">Chưa có hoạt động.</div>';
+    return;
+  }
+
+  entries.forEach(([id,log])=>{
+    const div = document.createElement("div");
+    div.className = "log";
+
+    const action = document.createElement("div");
+    const isOn = log.action === "ON";
+
+    action.textContent =
+      (isOn ? "🟡 Đèn đã BẬT" : "🌙 Đèn đã TẮT")+
+      " · "+
+      (log.source==="schedule" ? "Lịch hẹn" : "Thủ công");
+
+    const time = document.createElement("div");
+    time.className = "log-time";
+
+    const date = new Date(Number(log.timestamp||0));
+    time.textContent = new Intl.DateTimeFormat("vi-VN",{
+      timeZone:timezone,
+      dateStyle:"short",
+      timeStyle:"medium"
+    }).format(date);
+
+    div.append(action,time);
+    box.appendChild(div);
+  });
+}
+</script>
+</body>
+</html>
