@@ -124,7 +124,6 @@ label{font-size:13px;color:#b6c3d5}
 .log-time{color:#8194ad;font-size:11px;margin-top:5px}
 .empty{color:#8293a9;font-size:13px;text-align:center;padding:15px}
 .notice{font-size:12px;color:#8fa2bb;line-height:1.6}
-.error{color:#ff8b8b}
 @media(max-width:380px){
   body{padding:10px}
   .card{padding:14px}
@@ -171,28 +170,31 @@ label{font-size:13px;color:#b6c3d5}
     <h2>⏰ Quản lý lịch hẹn</h2>
 
     <label>Tên lịch</label>
-    <input id="scheduleName" placeholder="Ví dụ: Buổi sáng">
+    <input id="scheduleName" placeholder="Ví dụ: Đèn sáng">
 
-    <div class="actions">
+    <div class="actions" style="margin-top:0">
       <div style="flex:1">
-        <label>Giờ bật</label>
-        <input type="time" id="onTime" value="07:00">
+        <label>Giờ thực hiện</label>
+        <input type="time" id="runTime" value="07:00">
       </div>
       <div style="flex:1">
-        <label>Giờ tắt</label>
-        <input type="time" id="offTime" value="18:00">
+        <label>Hành động</label>
+        <select id="runAction">
+          <option value="on">BẬT ĐÈN</option>
+          <option value="off">TẮT ĐÈN</option>
+        </select>
       </div>
     </div>
 
     <label>Ngày thực hiện</label>
     <div class="days" id="days">
-      <button type="button" class="day selected" data-day="1">T2</button>
-      <button type="button" class="day selected" data-day="2">T3</button>
-      <button type="button" class="day selected" data-day="3">T4</button>
-      <button type="button" class="day selected" data-day="4">T5</button>
-      <button type="button" class="day selected" data-day="5">T6</button>
-      <button type="button" class="day selected" data-day="6">T7</button>
-      <button type="button" class="day selected" data-day="7">CN</button>
+      <button type="button" class="day selected" data-day="0">T2</button>
+      <button type="button" class="day selected" data-day="1">T3</button>
+      <button type="button" class="day selected" data-day="2">T4</button>
+      <button type="button" class="day selected" data-day="3">T5</button>
+      <button type="button" class="day selected" data-day="4">T6</button>
+      <button type="button" class="day selected" data-day="5">T7</button>
+      <button type="button" class="day selected" data-day="6">CN</button>
     </div>
 
     <button class="primary" id="saveBtn" onclick="saveSchedule()">
@@ -223,9 +225,6 @@ label{font-size:13px;color:#b6c3d5}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 
 <script>
-// =====================================
-// 1. FIREBASE CONFIGURATION
-// =====================================
 const firebaseConfig = {
   apiKey: "AIzaSyCCHAoFGKvgvNttBGgu9TvKuMU-soNikBk",
   authDomain: "den-ho-ca-vip-pro.firebaseapp.com",
@@ -241,24 +240,21 @@ firebase.initializeApp(firebaseConfig);
 
 const auth = firebase.auth();
 const db = firebase.database();
-
 const root = "aquarium";
 
 let schedules = {};
 let editingId = null;
-let deviceState = null;
+let lightState = null;
 let deviceOnline = false;
+let deviceMeta = null;
 let connected = false;
 let sendingCommand = false;
+let fbStarted = false;
 
-// =====================================
-// 2. VIETNAM TIME
-// =====================================
 const timezone = "Asia/Ho_Chi_Minh";
 
 function updateClock(){
   const now = new Date();
-
   document.getElementById("clock").textContent =
     new Intl.DateTimeFormat("vi-VN",{
       timeZone:timezone,
@@ -279,61 +275,62 @@ function updateClock(){
 }
 
 updateClock();
-setInterval(updateClock,1000);
+setInterval(updateClock, 1000);
+setInterval(updateStatusUI, 5000); // cập nhật lại trạng thái online nếu quá hạn heartbeat
 
-// =====================================
-// 3. AUTHENTICATION
-// =====================================
-auth.onAuthStateChanged(async user=>{
+auth.onAuthStateChanged(async user => {
   if(user){
     startFirebase();
   }else{
     try{
       await auth.signInAnonymously();
     }catch(error){
-      showMessage("Lỗi đăng nhập Firebase: "+error.message);
+      showMessage("Lỗi đăng nhập Firebase: " + error.message);
     }
   }
 });
 
-// =====================================
-// 4. FIREBASE LISTENERS
-// =====================================
 function startFirebase(){
-  db.ref(".info/connected").on("value",snap=>{
+  if(fbStarted) return;
+  fbStarted = true;
+
+  db.ref(".info/connected").on("value", snap => {
     connected = snap.val() === true;
     updateStatusUI();
   });
 
-  db.ref(root+"/status").on("value",snap=>{
-    const data = snap.val();
-    if(!data){
-      deviceState = null;
+  // Khớp với ESP32: /aquarium/device
+  db.ref(root + "/device").on("value", snap => {
+    const dev = snap.val();
+    deviceMeta = dev;
+    if(!dev){
       deviceOnline = false;
     }else{
-      deviceState = data.state === true;
-      const lastSeen = Number(data.lastSeen || 0);
-      deviceOnline = (Date.now() - lastSeen) < 45000;
+      const lastSeen = Number(dev.lastSeen || 0);
+      // ESP32 heartbeat mỗi 30s -> cho phép trễ tối đa 75s
+      deviceOnline = (dev.online === true) && ((Date.now() - lastSeen) < 75000);
     }
     updateStatusUI();
   });
 
-  db.ref(root+"/schedules").on("value",snap=>{
+  // Khớp với ESP32: /aquarium/state
+  db.ref(root + "/state").on("value", snap => {
+    const st = snap.val();
+    lightState = (st && typeof st.on === "boolean") ? st.on : null;
+    updateStatusUI();
+  });
+
+  db.ref(root + "/schedules").on("value", snap => {
     schedules = snap.val() || {};
     renderSchedules();
   });
 
-  db.ref(root+"/logs")
-    .orderByChild("timestamp")
-    .limitToLast(10)
-    .on("value",snap=>{
-      renderLogs(snap.val() || {});
-    });
+  // Khớp với ESP32: /aquarium/logs là mảng [{t, msg}]
+  db.ref(root + "/logs").on("value", snap => {
+    renderLogs(snap.val() || []);
+  });
 }
 
-// =====================================
-// 5. STATUS & BUTTONS
-// =====================================
 function updateStatusUI(){
   const el = document.getElementById("connection");
   const txt = document.getElementById("connectionText");
@@ -352,27 +349,29 @@ function updateStatusUI(){
     txt.textContent = "ESP32 Online";
   }
 
-  if(deviceState === null){
+  if(lightState === null){
     icon.textContent = "💡";
     text.textContent = "Chưa có dữ liệu";
   }else{
-    icon.textContent = deviceState ? "💡" : "🌙";
-    text.textContent = deviceState ? "ĐÈN ĐANG BẬT" : "ĐÈN ĐANG TẮT";
+    icon.textContent = lightState ? "💡" : "🌙";
+    text.textContent = lightState ? "ĐÈN ĐANG BẬT" : "ĐÈN ĐANG TẮT";
   }
 
-  info.textContent = deviceOnline
-    ? "ESP32 đang hoạt động"
-    : "ESP32 Offline hoặc mất kết nối";
+  if(deviceOnline && deviceMeta){
+    const ipStr = deviceMeta.ip ? ` · IP: ${deviceMeta.ip}` : "";
+    const rssiStr = (deviceMeta.rssi !== undefined) ? ` · WiFi: ${deviceMeta.rssi} dBm` : "";
+    info.textContent = `ESP32 đang hoạt động${ipStr}${rssiStr}`;
+  }else{
+    info.textContent = "ESP32 Offline hoặc chưa gửi heartbeat";
+  }
 
   const canControl = connected && deviceOnline && !sendingCommand;
   document.getElementById("onBtn").disabled = !canControl;
   document.getElementById("offBtn").disabled = !canControl;
 }
 
-// =====================================
-// 6. MANUAL CONTROL
-// =====================================
-async function sendCommand(state){
+// Khớp với ESP32: /aquarium/command -> {id:<ms>, action:"on"|"off", by:"web"}
+async function sendCommand(on){
   if(!connected || !deviceOnline || sendingCommand){
     showMessage("Không thể gửi lệnh: ESP32 đang Offline hoặc chưa kết nối.");
     return;
@@ -382,16 +381,15 @@ async function sendCommand(state){
   updateStatusUI();
 
   try{
-    await db.ref(root+"/control").set({
-      desiredState:state,
-      source:"manual",
-      updatedAt:firebase.database.ServerValue.TIMESTAMP,
-      requestId:"web_"+Date.now()+"_"+Math.random().toString(36).slice(2,8)
+    await db.ref(root + "/command").set({
+      id: Date.now(),
+      action: on ? "on" : "off",
+      by: "web"
     });
 
-    showMessage(state ? "Đã gửi lệnh BẬT đèn." : "Đã gửi lệnh TẮT đèn.");
+    showMessage(on ? "Đã gửi lệnh BẬT đèn (giữ xung 5s)." : "Đã gửi lệnh TẮT đèn (giữ xung 5s).");
   }catch(error){
-    showMessage("Gửi lệnh thất bại: "+error.message);
+    showMessage("Gửi lệnh thất bại: " + error.message);
   }finally{
     sendingCommand = false;
     updateStatusUI();
@@ -402,62 +400,69 @@ function showMessage(message){
   document.getElementById("message").textContent = message;
 }
 
-// =====================================
-// 7. WEEKDAYS
-// =====================================
-document.querySelectorAll(".day").forEach(btn=>{
-  btn.addEventListener("click",()=>{
+document.querySelectorAll(".day").forEach(btn => {
+  btn.addEventListener("click", () => {
     btn.classList.toggle("selected");
   });
 });
 
-function getSelectedDays(){
-  return [...document.querySelectorAll(".day.selected")]
-    .map(btn=>Number(btn.dataset.day));
+function getDaysMask(){
+  const selected = new Set(
+    [...document.querySelectorAll(".day.selected")].map(b => Number(b.dataset.day))
+  );
+  let mask = "";
+  for(let i = 0; i < 7; i++){
+    mask += selected.has(i) ? "1" : "0";
+  }
+  return mask;
 }
 
-// =====================================
-// 8. SCHEDULES CRUD
-// =====================================
+// Khớp với ESP32: {enabled, time:"HH:MM", action:"on"|"off", days:"1111111", label}
 async function saveSchedule(){
-  const name = document.getElementById("scheduleName").value.trim();
-  const on = document.getElementById("onTime").value;
-  const off = document.getElementById("offTime").value;
-  const days = getSelectedDays();
+  const label = document.getElementById("scheduleName").value.trim();
+  const time = document.getElementById("runTime").value;
+  const action = document.getElementById("runAction").value;
+  const days = getDaysMask();
 
-  if(!name){
+  if(!label){
     alert("Vui lòng nhập tên lịch.");
     return;
   }
-  if(!on || !off){
-    alert("Vui lòng chọn giờ bật và giờ tắt.");
+  if(!time){
+    alert("Vui lòng chọn giờ thực hiện.");
     return;
   }
-  if(days.length===0){
+  if(days === "0000000"){
     alert("Vui lòng chọn ít nhất một ngày.");
     return;
   }
 
-  const data = { name, on, off, days, enabled:true };
+  const data = {
+    label,
+    time,
+    action,
+    days,
+    enabled: editingId && schedules[editingId] ? (schedules[editingId].enabled !== false) : true
+  };
 
   try{
     if(editingId){
-      await db.ref(root+"/schedules/"+editingId).update(data);
+      await db.ref(root + "/schedules/" + editingId).update(data);
     }else{
-      await db.ref(root+"/schedules").push(data);
+      await db.ref(root + "/schedules").push(data);
     }
     resetForm();
   }catch(error){
-    alert("Không lưu được lịch: "+error.message);
+    alert("Không lưu được lịch: " + error.message);
   }
 }
 
 function resetForm(){
   editingId = null;
   document.getElementById("scheduleName").value = "";
-  document.getElementById("onTime").value = "07:00";
-  document.getElementById("offTime").value = "18:00";
-  document.querySelectorAll(".day").forEach(btn=>btn.classList.add("selected"));
+  document.getElementById("runTime").value = "07:00";
+  document.getElementById("runAction").value = "on";
+  document.querySelectorAll(".day").forEach(btn => btn.classList.add("selected"));
   document.getElementById("saveBtn").textContent = "+ THÊM LỊCH";
 }
 
@@ -466,39 +471,43 @@ function renderSchedules(){
   list.innerHTML = "";
 
   const entries = Object.entries(schedules);
-  if(entries.length===0){
-    list.innerHTML='<div class="empty">Chưa có lịch hẹn nào.</div>';
+  if(entries.length === 0){
+    list.innerHTML = '<div class="empty">Chưa có lịch hẹn nào.</div>';
     return;
   }
 
   const dayNames = ["T2","T3","T4","T5","T6","T7","CN"];
 
-  entries.forEach(([id,s])=>{
+  entries.forEach(([id, s]) => {
     const div = document.createElement("div");
     div.className = "schedule";
 
-    const days = (s.days || []).map(d=>dayNames[d-1]).join(" · ");
+    const mask = String(s.days || "1111111");
+    const activeDays = [];
+    for(let i = 0; i < 7; i++){
+      if(mask[i] === "1") activeDays.push(dayNames[i]);
+    }
 
     const top = document.createElement("div");
     top.className = "schedule-top";
 
     const title = document.createElement("span");
     title.className = "schedule-name";
-    title.textContent = s.name || "Lịch không tên";
+    title.textContent = s.label || "Lịch không tên";
 
     const state = document.createElement("span");
     state.className = "small";
     state.textContent = s.enabled ? "● Đang bật" : "○ Đã tắt";
 
-    top.append(title,state);
+    top.append(title, state);
 
     const time = document.createElement("div");
     time.className = "schedule-time";
-    time.textContent = "BẬT "+s.on+"  →  TẮT "+s.off;
+    time.textContent = (s.action === "on" ? "🟡 BẬT ĐÈN" : "🌙 TẮT ĐÈN") + " lúc " + (s.time || "--:--");
 
     const day = document.createElement("div");
     day.className = "schedule-days";
-    day.textContent = days || "Chưa chọn ngày";
+    day.textContent = activeDays.length ? activeDays.join(" · ") : "Chưa chọn ngày";
 
     const actions = document.createElement("div");
     actions.className = "schedule-actions";
@@ -506,100 +515,96 @@ function renderSchedules(){
     const toggle = document.createElement("button");
     toggle.className = "toggle";
     toggle.textContent = s.enabled ? "Tắt lịch" : "Bật lịch";
-    toggle.onclick = ()=>toggleSchedule(id,s.enabled);
+    toggle.onclick = () => toggleSchedule(id, !!s.enabled);
 
     const edit = document.createElement("button");
     edit.className = "edit";
     edit.textContent = "Sửa";
-    edit.onclick = ()=>editSchedule(id);
+    edit.onclick = () => editSchedule(id);
 
     const del = document.createElement("button");
     del.className = "delete";
     del.textContent = "Xóa";
-    del.onclick = ()=>deleteSchedule(id);
+    del.onclick = () => deleteSchedule(id);
 
-    actions.append(toggle,edit,del);
-    div.append(top,time,day,actions);
+    actions.append(toggle, edit, del);
+    div.append(top, time, day, actions);
     list.appendChild(div);
   });
 }
 
 function editSchedule(id){
   const s = schedules[id];
-  if(!s)return;
+  if(!s) return;
 
   editingId = id;
-  document.getElementById("scheduleName").value = s.name || "";
-  document.getElementById("onTime").value = s.on;
-  document.getElementById("offTime").value = s.off;
+  document.getElementById("scheduleName").value = s.label || "";
+  document.getElementById("runTime").value = s.time || "07:00";
+  document.getElementById("runAction").value = (s.action === "off") ? "off" : "on";
 
-  document.querySelectorAll(".day").forEach(btn=>{
-    const selected = (s.days || []).includes(Number(btn.dataset.day));
-    btn.classList.toggle("selected",selected);
+  const mask = String(s.days || "1111111");
+  document.querySelectorAll(".day").forEach(btn => {
+    const idx = Number(btn.dataset.day);
+    btn.classList.toggle("selected", mask[idx] === "1");
   });
 
   document.getElementById("saveBtn").textContent = "LƯU THAY ĐỔI";
-  window.scrollTo({top:300,behavior:"smooth"});
+  window.scrollTo({top: 300, behavior: "smooth"});
 }
 
-async function toggleSchedule(id,current){
+async function toggleSchedule(id, current){
   try{
-    await db.ref(root+"/schedules/"+id).update({ enabled:!current });
+    await db.ref(root + "/schedules/" + id).update({ enabled: !current });
   }catch(error){
     alert(error.message);
   }
 }
 
 async function deleteSchedule(id){
-  if(!confirm("Bạn có chắc muốn xóa lịch này?"))return;
-
+  if(!confirm("Bạn có chắc muốn xóa lịch này?")) return;
   try{
-    await db.ref(root+"/schedules/"+id).remove();
-    if(editingId===id)resetForm();
+    await db.ref(root + "/schedules/" + id).remove();
+    if(editingId === id) resetForm();
   }catch(error){
     alert(error.message);
   }
 }
 
-// =====================================
-// 9. ACTIVITY LOG
-// =====================================
+// Khớp với ESP32: /aquarium/logs -> mảng [{t (giây), msg}]
 function renderLogs(data){
   const box = document.getElementById("logs");
   box.innerHTML = "";
 
-  const entries = Object.entries(data)
-    .sort((a,b)=>Number(b[1].timestamp||0)-Number(a[1].timestamp||0))
-    .slice(0,10);
+  const items = Array.isArray(data)
+    ? data.filter(Boolean)
+    : Object.values(data || {}).filter(Boolean);
 
-  if(entries.length===0){
-    box.innerHTML='<div class="empty">Chưa có hoạt động.</div>';
+  if(items.length === 0){
+    box.innerHTML = '<div class="empty">Chưa có hoạt động.</div>';
     return;
   }
 
-  entries.forEach(([id,log])=>{
+  items.slice(0, 10).forEach(log => {
     const div = document.createElement("div");
     div.className = "log";
 
-    const action = document.createElement("div");
-    const isOn = log.action === "ON";
-
-    action.textContent =
-      (isOn ? "🟡 Đèn đã BẬT" : "🌙 Đèn đã TẮT")+
-      " · "+
-      (log.source==="schedule" ? "Lịch hẹn" : "Thủ công");
+    const msg = document.createElement("div");
+    msg.textContent = log.msg || "";
 
     const time = document.createElement("div");
     time.className = "log-time";
+    const tsSec = Number(log.t || 0);
+    if(tsSec > 1700000000){
+      time.textContent = new Intl.DateTimeFormat("vi-VN",{
+        timeZone: timezone,
+        dateStyle: "short",
+        timeStyle: "medium"
+      }).format(new Date(tsSec * 1000));
+    }else{
+      time.textContent = "Chưa đồng bộ giờ";
+    }
 
-    const date = new Date(Number(log.timestamp||0));
-    time.textContent = new Intl.DateTimeFormat("vi-VN",{
-      timeZone:timezone,
-      dateStyle:"short",
-      timeStyle:"medium"
-    }).format(date);
-
-    div.append(action,time);
+    div.append(msg, time);
     box.appendChild(div);
   });
 }
