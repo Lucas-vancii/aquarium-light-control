@@ -11,7 +11,14 @@
 body{
   margin:0;
   padding:18px;
-  background:#0b1220;
+  background-color:#0b1220;
+  background-image:
+    linear-gradient(rgba(11, 18, 32, 0.58), rgba(11, 18, 32, 0.72)),
+    url("background.jpg");
+  background-size:cover;
+  background-position:center 20%;
+  background-attachment:fixed;
+  background-repeat:no-repeat;
   color:#edf2fa;
   font-family:Arial,sans-serif;
 }
@@ -20,8 +27,10 @@ h1{font-size:23px;margin:5px 0}
 h2{font-size:17px;margin:0 0 15px}
 p{color:#9eacc0}
 .card{
-  background:#151f30;
-  border:1px solid #29364a;
+  background:rgba(21, 31, 48, 0.76);
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
+  border:1px solid rgba(41, 54, 74, 0.85);
   border-radius:16px;
   padding:18px;
   margin:14px 0;
@@ -71,7 +80,7 @@ input,select{
   margin:7px 0 12px;
   border-radius:9px;
   border:1px solid #39475d;
-  background:#0e1828;
+  background:rgba(14, 24, 40, 0.85);
   color:white;
   font-size:14px;
 }
@@ -91,7 +100,7 @@ label{font-size:13px;color:#b6c3d5}
   width:100%;background:#2876d4;color:white;
 }
 .schedule{
-  background:#0e1929;
+  background:rgba(14, 25, 41, 0.85);
   border:1px solid #29364a;
   padding:13px;
   border-radius:11px;
@@ -276,7 +285,7 @@ function updateClock(){
 
 updateClock();
 setInterval(updateClock, 1000);
-setInterval(updateStatusUI, 5000); // cập nhật lại trạng thái online nếu quá hạn heartbeat
+setInterval(updateStatusUI, 5000);
 
 auth.onAuthStateChanged(async user => {
   if(user){
@@ -299,7 +308,6 @@ function startFirebase(){
     updateStatusUI();
   });
 
-  // Khớp với ESP32: /aquarium/device
   db.ref(root + "/device").on("value", snap => {
     const dev = snap.val();
     deviceMeta = dev;
@@ -307,13 +315,11 @@ function startFirebase(){
       deviceOnline = false;
     }else{
       const lastSeen = Number(dev.lastSeen || 0);
-      // ESP32 heartbeat mỗi 30s -> cho phép trễ tối đa 75s
       deviceOnline = (dev.online === true) && ((Date.now() - lastSeen) < 75000);
     }
     updateStatusUI();
   });
 
-  // Khớp với ESP32: /aquarium/state
   db.ref(root + "/state").on("value", snap => {
     const st = snap.val();
     lightState = (st && typeof st.on === "boolean") ? st.on : null;
@@ -325,7 +331,6 @@ function startFirebase(){
     renderSchedules();
   });
 
-  // Khớp với ESP32: /aquarium/logs là mảng [{t, msg}]
   db.ref(root + "/logs").on("value", snap => {
     renderLogs(snap.val() || []);
   });
@@ -370,7 +375,6 @@ function updateStatusUI(){
   document.getElementById("offBtn").disabled = !canControl;
 }
 
-// Khớp với ESP32: /aquarium/command -> {id:<ms>, action:"on"|"off", by:"web"}
 async function sendCommand(on){
   if(!connected || !deviceOnline || sendingCommand){
     showMessage("Không thể gửi lệnh: ESP32 đang Offline hoặc chưa kết nối.");
@@ -417,7 +421,6 @@ function getDaysMask(){
   return mask;
 }
 
-// Khớp với ESP32: {enabled, time:"HH:MM", action:"on"|"off", days:"1111111", label}
 async function saveSchedule(){
   const label = document.getElementById("scheduleName").value.trim();
   const time = document.getElementById("runTime").value;
@@ -570,7 +573,6 @@ async function deleteSchedule(id){
   }
 }
 
-// Khớp với ESP32: /aquarium/logs -> mảng [{t (giây), msg}]
 function renderLogs(data){
   const box = document.getElementById("logs");
   box.innerHTML = "";
